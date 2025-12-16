@@ -1,0 +1,459 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<title>마지막 열차는 도착하지 않았다</title>
+<style>
+body{
+  margin:0; background:#0f1020; color:#eee;
+  font-family:"Apple SD Gothic Neo","Noto Sans KR",sans-serif;
+}
+#game{ max-width:900px; margin:auto; padding:20px; }
+#name{ font-weight:bold; color:#ffd369; margin-bottom:10px; }
+#text{ white-space:pre-line; line-height:1.9; min-height:260px; }
+.choice button{
+  width:100%; margin:6px 0; padding:12px;
+  background:#2c2f55; color:#fff; border:none;
+  font-size:16px;
+  cursor: pointer;
+}
+.choice button:hover{ background:#444a88; }
+#status{ margin-bottom:15px; font-size:14px; color:#aaa; }
+</style>
+</head>
+
+<body>
+<div id="game">
+  <div id="status"></div>
+  <div id="name"></div>
+  <div id="text"></div>
+  <div class="choice" id="choices"></div>
+</div>
+
+<script>
+let state={
+  day:1,
+  hp:50,
+  money:100,
+  romance:{현상:0, 민재:0, 승빈:0},
+  clues:[],
+  suspicion:0,
+  investigate_count:0, // 새로운 변수: 조사 횟수
+  scene:"intro",
+  loop:true
+};
+
+/*
+로맨스 단계
+0 낯섦 / 1 호감 / 2 신뢰 / 3 감정자각 / 4 고백가능
+*/
+
+const scenes={
+
+/* ================= 오프닝 ================= */
+intro:{
+  name:"",
+  text:
+`열차가 도착하지 않는 역.
+밤 11시 59분에서
+시간은 더 이상 흐르지 않는다.
+
+사람들은 사라졌고,
+세윤만이 남아
+이 반복을 기억하고 있다.
+
+**미션: 진실을 찾거나, 사랑을 찾아 루프를 끝내세요.**`,
+  choices:[
+   ["역 안쪽으로 발을 옮긴다","day_start"]
+  ]
+},
+
+/* ================= 하루 시작 ================= */
+day_start:{
+  name:"",
+  text:()=>`DAY ${state.day}
+
+"같은 하루.
+하지만 나는 다른 선택을 한다."
+
+현재 단서: ${state.clues.join(", ") || "없음"}`,
+  choices:[
+   ["익숙한 목소리를 찾는다 (로맨스)","char_day"],
+   ["역무원에게 말을 건다 (체력/단서)","extra_staff"],
+   ["혼자 역 구석을 조사한다 (진실)","solo_day"]
+  ]
+},
+
+/* ================= 엑스트라: 역무원 ================= */
+extra_staff:{
+  name:"역무원",
+  text:
+`“오늘도 얼굴이 안 좋아.
+이 역… 체력 관리 안 하면 버티기 힘들어.”`,
+  choices:[
+   ["정보를 듣는다 (-10❤️, 단서 추가)","staff_info"],
+   ["잠시 쉰다 (+15❤️)","staff_rest"]
+  ]
+},
+staff_info:{
+  name:"역무원",
+  text:
+`“매일 밤 같은 시간.
+방송실에 불이 켜져. 뭔가를 숨기는 것 같아.”`,
+  effect(){ state.hp=Math.max(0, state.hp-10); state.clues.push("방송실"); state.investigate_count++; },
+  choices:[["돌아간다","day_start"]]
+},
+staff_rest:{
+  name:"역무원",
+  text:
+`잠시 눈을 붙였다.
+몸이 조금 가벼워졌다.`,
+  effect(){ state.hp=Math.min(50,state.hp+15); },
+  choices:[["돌아간다","day_start"]]
+},
+
+/* ================= 혼자 조사 ================= */
+solo_day:{
+  name:"",
+  text:
+`혼자 역을 훑었다.
+체력은 줄었지만
+이 반복이 인위적이라는 '기록'을 찾았다.
+누군가 루프를 유지하고 있다.`,
+  effect(){ state.hp=Math.max(0, state.hp-15); state.clues.push("기록"); state.suspicion++; state.investigate_count++; },
+  choices:[["밤으로","night"]]
+},
+
+/* ================= 낮 : 인물 선택 ================= */
+char_day:{
+  name:"",
+  text:
+`세 명.
+각자 다른 방식으로
+이 밤을 견디고 있다. 누구에게 다가갈까?`,
+  choices:[
+   ["차분한 현상에게 다가간다","hyeon_day"],
+   ["날 선 민재에게 말을 건다","min_day"],
+   ["웃음 뒤의 승빈을 바라본다","seung_day"]
+  ]
+},
+
+hyeon_day:{
+  name:"현상",
+  text:
+`“매일 같은 하루인데도…
+당신이 있으면 조금 덜 무서워요. 고마워요.” (호감도+)`,
+  effect(){ state.romance.현상=Math.min(4, state.romance.현상+1); },
+  choices:[["밤으로","night"]]
+},
+
+min_day:{
+  name:"민재",
+  text:
+`“…누군가는
+이 루프를 이용하고 있어. 나만 아는 건 아닐 텐데.” (호감도+, 의심+)`,
+  effect(){ state.romance.민재=Math.min(4, state.romance.민재+1); state.suspicion++; },
+  choices:[["밤으로","night"]]
+},
+
+seung_day:{
+  name:"승빈",
+  text:
+`“멈춰 있으면
+아무도 떠나지 않잖아. 영원히.” (호감도+, 의심+)`,
+  effect(){ state.romance.승빈=Math.min(4, state.romance.승빈+1); state.suspicion++; },
+  choices:[["밤으로","night"]]
+},
+
+/* ================= 밤 ================= */
+night:{
+  name:"",
+  text:
+`밤 11시 59분.
+선택하지 않으면
+아무것도 변하지 않는다.`,
+  choices:[
+   ["방송실로 간다 (단서 확인)","radio"],
+   ["수상한 움직임을 따라간다 (결정적 단서)","boss"],
+   ["커피를 산다 (-20💰 +10❤️, 잡담)","coffee"],
+   ["하루를 넘긴다","next_day"]
+  ]
+},
+
+coffee:{
+  name:"",
+  text:
+`커피 머신이 돌아간다.
+그 순간, "매번 듣던 잡음이잖아. 신경 쓰지 마."`,
+  effect(){ 
+    if(state.money>=20){
+      state.money-=20; 
+      state.hp=Math.min(50,state.hp+10); 
+    } else {
+      state.text="돈이 부족하다. 방송 잡음만 들을 뿐이다."
+    }
+  },
+  choices: state.money>=20 ? [["방송실로 향한다","radio"]] : [["하루를 넘긴다","next_day"]]
+},
+
+radio:{
+  name:"방송부원",
+  text:
+`“그날 밤…
+방송실 근처에서 웃고 있던 사람이 있었어.
+하지만 매일 말이 바뀌니…”`,
+  effect(){ state.clues.push("목격"); state.investigate_count++; },
+  choices:[["뒤돌아선다","next_day"]]
+},
+
+/* ================= 중간보스/범인 조우 ================= */
+boss:{
+  name:"",
+  text:
+`당신이 따라온 인물은 스산한 미소를 짓고 있다.
+“왜 끝내려 해? 이 완벽한 밤을.”`,
+  choices:[
+   ["끝내야 한다고 말하며 그를 몰아세운다","boss_truth"],
+   ["아무 말도 하지 않고 조용히 돌아선다","next_day"]
+  ]
+},
+boss_truth:{
+  name:"",
+  text:
+`잠시 침묵.
+그리고 그의 미소가 사라진다.
+
+"나를 의심했군. 역시 너는 특별해."`,
+  effect(){},
+  choices:[
+   ["그의 시선을 놓지 않는다","boss_reveal"]
+  ]
+},
+boss_reveal:{
+  name:"승빈",
+  text:
+`“그래.
+내가 멈췄어.
+다들… 떠나지 않게.”
+
+루프의 진범을 알게 되었다.`,
+  effect(){ state.clues.push("범인"); state.suspicion+=2; state.investigate_count++; },
+  choices:[["진실을 안고 돌아선다","next_day"]]
+},
+
+/* ================= 날짜 루프 ================= */
+next_day:{
+  name:"",
+  text:
+`시간이 다시 되감긴다.
+(${state.hp<=0?"체력이 없어 기절했다가 깨어났다.":"잠시 눈을 붙였다."})`,
+  effect(){
+    state.day++;
+    state.hp=Math.min(50,state.hp+5);
+    if(state.hp<=0) state.hp=1; // 체력이 0이 되면 다음날 1로 회복
+    
+    // 현상이와 민재의 로맨스 단계에 따라 승빈 엔딩 분기 막기
+    if(state.romance.현상>=3 || state.romance.민재>=3){
+       // 만약 다른 인물과 호감이 높으면 승빈에게 집중하기 어렵다.
+    }
+  },
+  choices:[
+   ["계속 반복한다","day_start"],
+   ["이제 결말을 선택한다 (마지막 선택)","ending_check"]
+  ]
+},
+
+/* ================= 엔딩 선택 ================= */
+ending_check:{
+  name:"",
+  text:
+`이제 도망칠 수 없다.
+당신의 마음에 남은 한 사람,
+혹은 당신 자신은 누구인가.`,
+  choices:[
+   ["안정적인 온기, 현상에게 고백한다","ending_hyeon_check"],
+   ["질투 속 진심, 민재에게 고백한다","ending_min_check"],
+   ["웃음 뒤의 진실, 승빈에게 다가간다","ending_seung_check"],
+   ["아무도 선택하지 않고, 자신에게 집중한다","ending_solo"]
+  ]
+},
+
+/* ================= 엔딩 분기 처리 ================= */
+ending_hyeon_check:{
+  effect(){
+    if(state.romance.현상>=3){ state.scene="ending_hyeon_g"; } 
+    else { state.scene="ending_hyeon_b"; }
+  },
+  text:"", choices:[["다음","render"]] // render() 호출로 씬 전환
+},
+ending_min_check:{
+  effect(){
+    if(state.romance.민재>=3){ state.scene="ending_min_g"; } 
+    else { state.scene="ending_min_b"; }
+  },
+  text:"", choices:[["다음","render"]]
+},
+ending_seung_check:{
+  effect(){
+    if(state.romance.승빈>=3 && state.clues.includes("범인")){ state.scene="ending_seung_g"; } 
+    else if(state.romance.승빈>=3) { state.scene="ending_seung_b"; }
+    else { state.scene="ending_seung_fail"; } // 호감도 낮을 경우 실패 엔딩 추가 가능 (현재는 b로 통합)
+  },
+  text:"", choices:[["다음","render"]]
+},
+
+
+/* ================= 엔딩 6가지 ================= */
+
+// 현상 엔딩
+ending_hyeon_g:{
+  name:"현상",
+  text:
+`**[GOOD ENDING: 🌸 떠나는 열차]**
+
+그의 목소리는 차분했지만, 눈빛은 흔들림이 없었다.
+“매일 무너졌어요. 세상이 멈춘 이 역에서, 저도 곧 영원히 멈출 것 같았죠.
+하지만 당신은 언제나 저를 찾아줬어요. 당신의 존재 자체가 저에게는 다시 움직일 용기였죠.”
+
+그가 조심스럽게 내민 손을 잡았을 때, 온 세상의 시계가 다시 돌아가기 시작하는 것 같았다.
+끼익, 칙칙폭폭. 저 멀리서 멈춰 있던 **열차가 마침내 움직인다.** 루프는 끝났다. **영원히 멈춰 있던 시간 속에서, 우리는 영원히 나아가는 사랑을 시작한다.**
+두 사람은 함께 역을 떠난다.`,
+  choices:[["THE END","end"]]
+},
+ending_hyeon_b:{
+  name:"현상",
+  text:
+`**[BAD ENDING: ❄️ 외로운 고백]**
+
+“당신의 온기는 좋았지만, 저는 아직… 이 루프 속에서 도망칠 용기가 없어요. 미안해요.”
+그의 눈빛은 슬픔으로 가득 차 있었지만, 결국 당신의 손을 잡지 않았다.
+당신이 그에게 충분한 '새로운 세상'이 되어주지 못했기 때문일까.
+
+당신은 결국 혼자 남겨진다. 멈춘 열차와 멈춘 시간 속에서, 현상의 뒷모습만 영원히 반복된다.
+다음 날, 당신은 다시 그를 찾지만, 그는 이미 당신에게 익숙했던 '호의적인 현상'이 아니다.
+**당신의 사랑만이 홀로 갇혀 이 무한한 밤을 견뎌야 한다.**`,
+  choices:[["THE END","end"]]
+},
+
+// 민재 엔딩
+ending_min_g:{
+  name:"민재",
+  text:
+`**[GOOD ENDING: 🔥 함께 하는 진실]**
+
+"나는 이 미친 루프를 끝내야 한다는 집착에 사로잡혀 있었어. 그래서 네가 다른 사람들과 이야기할 때마다 질투했어. 내가 아닌 다른 방향을 보니까."
+그는 처음으로 솔직하게 자신의 약한 부분을 드러냈다. 그 눈빛은 날카롭지만, 이제는 당신만을 향해 있다.
+
+“하지만 이제 알았어. 이 모든 게 끝난 후에, 너와 함께라면 나는 그 어떤 진실도, 어떤 고통도 버틸 수 있다는 걸.”
+그가 당신의 손목을 강하게 잡는다. 처음으로 힘이 아닌 믿음이 담긴 손길이었다.
+**루프는 깨졌다. 뜨거운 질투의 끝에서, 두 사람은 가장 솔직하고 강렬한 사랑을 시작한다.**`,
+  choices:[["THE END","end"]]
+},
+ending_min_b:{
+  name:"민재",
+  text:
+`**[BAD ENDING: 🔗 오해와 집착]**
+
+"결국 너도 나와 같은 부류였군. 이 지옥을 끝내고 싶다는 그 집착. 나랑 다를 게 없어."
+그는 당신의 진심을 보지 못하고, 당신의 루프 탈출 노력을 루프의 원인을 찾는 '집착'으로 오해한다.
+날 선 오해는 관계를 끊어버렸고, 그는 당신에게서 등을 돌린다.
+
+민재는 홀로 어둠 속에서 루프를 끝낼 방법을 찾으려 하고, 당신은 그를 돕고 싶지만 다가갈 수 없다.
+**서로를 가장 잘 이해할 수 있었던 두 사람은, 영원한 오해 속에서 갇혀버린다.**`,
+  choices:[["THE END","end"]]
+},
+
+// 승빈 엔딩
+ending_seung_g:{
+  name:"승빈",
+  text:
+`**[GOOD ENDING: 🌙 진실 속 사랑]**
+(범인 발견 O, 호감도 O)
+
+"나는… 겁이 났어. 다들 결국 이 역을 떠나서 사라질까 봐. 그래서 내가 시간을 멈춰서 모두를 붙잡으려 했어. 나만 혼자 남을까 봐."
+그는 고개를 숙인다. 그의 눈물은 루프가 멈춘 이후 처음 흘러나온 진짜 감정이었다.
+“하지만 이젠 아니야. 당신이 나를 잡아줬어. 내가 이 루프를 끝낼 수 있게.”
+
+당신은 그의 죄책감과 슬픔을 모두 감싸 안는다.
+**열차는 다시 움직이지만, 당신과 승빈은 이제 더 이상 도망치지 않는다. 모든 진실을 공유하며 함께 미래를 맞이한다.**
+루프를 끝낸 두 사람의 깊고 아픈 사랑이 시작된다.`,
+  choices:[["THE END","end"]]
+},
+ending_seung_b:{
+  name:"승빈",
+  text:
+`**[BAD ENDING: ⏳ 루프 속 사랑]**
+(범인 발견 X, 호감도 O)
+
+그는 여전히 눈부신 미소를 짓고 있다. 당신은 그의 비밀을 알지 못한다.
+“그래도 같이 남아줄래? 영원히 멈춰있는 이 밤에, 우리 둘이서만. 아무도 우리를 방해하지 않아.”
+당신은 그가 진범인 것을 모른 채 그의 슬픈 미소와 영원히 함께하고 싶다는 유혹에 이끌린다.
+
+당신의 고백이 루프의 마지막 문이었다. 문은 닫히고, 시간은 **영원히 11시 59분에 멈춘다.**
+**영원히 반복되는 밤 속에서, 당신의 사랑만이 현실이다. 비극적이지만, 영원한 둘만의 세계.**`,
+  choices:[["THE END","end"]]
+},
+
+// 솔로 엔딩
+ending_solo:{
+  name:"",
+  text:
+`**[SOLO ENDING: 🌟 나만의 열차]**
+
+세윤은
+그 누구도 아닌 자기 자신을 선택한다.
+
+'나는 더 이상 이들의 짐을 짊어지지 않겠다. 나는 나만의 목적지를 향해 가야 한다.'
+그녀는 플랫폼 끝, 어둠 속에서 희미하게 빛나는 열차를 향해 망설임 없이 걸어간다.
+그것은 다른 누구도 아닌, **오직 세윤만을 태우기 위해 존재하는 열차였다.**
+
+열차는 굉음을 내며 움직이고, 반복되던 밤의 역을 뒤로 한다.
+**루프는 세윤을 놓아주었고, 그녀는 완전히 홀로 새로운 시작을 맞이한다.**`,
+  choices:[["THE END","end"]]
+},
+
+end:{
+  name:"",
+  text:"--- THE END: 긴 밤이 끝났다 ---",
+  choices:[]
+}
+
+};
+
+function render(){
+  const s=scenes[state.scene];
+  
+  // 씬 전환 시 효과를 먼저 적용해야 함 (특히 *check 씬에서)
+  if(s.effect) s.effect();
+  
+  // 씬이 변경되었을 수 있으므로 다시 할당
+  const current_s = scenes[state.scene]; 
+
+  document.getElementById("name").innerText=current_s.name;
+  
+  let text_to_display = (typeof current_s.text==="function")?current_s.text():current_s.text;
+  
+  // 체력이 0 이하일 경우 강제 엔딩 (게임 오버는 일단 제외하고 '기절 후 다음날'로 처리했으므로 생략)
+
+  document.getElementById("text").innerText=text_to_display;
+  
+  document.getElementById("status").innerText=
+   `Day ${state.day} | ❤️${state.hp} | 💰${state.money} | 🔎${state.investigate_count}
+현상:${state.romance.현상} 민재:${state.romance.민재} 승빈:${state.romance.승빈}`;
+  
+  const c=document.getElementById("choices");
+  c.innerHTML="";
+
+  current_s.choices.forEach(ch=>{
+   const b=document.createElement("button");
+   b.innerText=ch[0];
+   b.onclick=()=>{ state.scene=ch[1]; render(); };
+   c.appendChild(b);
+  });
+}
+
+// 게임 시작
+render();
+</script>
+</body>
+</html>
